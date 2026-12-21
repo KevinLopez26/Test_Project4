@@ -2,6 +2,21 @@
 
 Newest entry at the top (<= 6 lines each). Delete old entries periodically—git log holds history.
 
+## T11 done — relay server (node built-ins) + its node harness
+- **Task:** T11 (done). 2 new files, no game file touched.
+- **Changed:** `net/relay.js` — `node:http` upgrade + `node:crypto` sha1 (no npm `ws`), hand-rolled frame reader (TCP chunks can split a frame), one game for everyone who connects (no rooms), seats up to `net.maxPlayers`, re-stamps every tick on the wire with its own clock, serves `dist/` and redirects `/` to `/?net=1`, refuses a path outside the served folder. `net/relay.test.js` speaks the wire itself over `node:net` with its own masked frames, because node's global `WebSocket` refuses to connect unless the server negotiates `permessage-deflate`.
+- **Verified:** `node net/relay.test.js` → 6 pass, `all passed (relay reached tick 64)`, including `ticks 1..30 (30 of them) heard by all three seats`, no self-echo, late joiner seeded with seat 0's pose, fifth client gets `['x','full']` and a hang-up frees the seat. `draum playtest playtests` → 14 passed.
+- **Accepted carve-out (person 2026-12-20):** `draum check` exits 1 with exactly 9 `node:*` import errors in those two files and 0 elsewhere; bare `draum playtest` also tries to load `net/relay.test.js` in a browser and counts it as 1 failed. Gates as used: `draum playtest playtests`, `node net/relay.test.js`.
+- **Not verified:** anything through a real browser socket — that is T12/T13, human-verified only.
+- **Next:** T12 — browser side (`scripts/net.js` native `WebSocket` behind `?net`, `scripts/remote_player.js`).
+
+## T10 done — lockstep core, offline
+- **Task:** T10 (done). Committed `9beca01`.
+- **Changed:** `data/net.js` (tickRate 60, inputDelay 6, maxPlayers 4, port 8080, socketPath `/ws`, snapshotEvery 10, chaseLerp 0.35, teleportPast 2); `scripts/net.js` — a socket-free `Stream`: one relay-tick→local-tick offset fixed at join, `queueInput` lands `inputDelay` ticks late and drops (never rewinds) one that is already past, latest pose per seat, seats claimed/freed, plus `packInput`/`unpackInput`/`packPose`/`unpackPose` for the wire; `playtests/net.test.js` (6 tests).
+- **Verified:** `draum check` ok 0/0 `repeatable: yes`; 14 playtests pass — `due per tick 0,0,0,0,0,0,1,0,0`, `seats 0,1,2,3 · fifth client gets -1`, `seat 0 pose at join -8.00 · at relay tick 620`.
+- **Not verified:** how a delayed peer body *feels* on screen; no socket ran in any of it.
+- **Next:** T11 — `net/relay.js`.
+
 ## T2 done — movement numbers in data + double jump
 - **Task:** T2 (done). 3 files + playtest, as planned.
 - **Changed:** `data/movement.js` (new) holds `run.speed/airControl` and `jump.impulse/doubleImpulse/airWindow/maxJumps`; `scripts/player.js` dropped its `speed`/`jumpSpeed` fields, counts `jumpsUsed`/`airTime`, takes a second impulse inside the air window, and steers at `airControl` while airborne. `playtests/movement.test.js` (new) has 4 tests.

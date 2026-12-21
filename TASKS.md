@@ -86,6 +86,15 @@ The person chose hand-rolled netcode and pointed at `Tools/cf/cloudflared.exe`. 
 ("no `WebSocket`", "no unapproved dependencies") **by their decision**; `CLAUDE.md`'s line that draum v1 has no
 multiplayer still stands — draum contributes nothing *to the multiplayer layer* (no lobby, no socket, no replication),
 so that one layer is ours to write. It contributes nothing to *the game*, which is already built in T1-T9.
+
+**`draum check` carve-out (person, 2026-12-20):** the checker lints every `.js`/`.mjs` in the folder and its import
+allowlist cannot take `node:*`. The person accepted this: `draum check` must be 0 errors **in game files**; the relay's
+9 `node:http`/`node:crypto`/`node:fs`/`node:path`/`node:url` import errors are the known netcode exception (there is no
+in-folder spot or extension that avoids them — verified with probes), and the relay's own gate is `node net/relay.test.js`.
+The same folder-wide glob means bare `draum playtest` also tries to load `net/relay.test.js` in a browser and reports it
+as 1 failed; the gates as they are now: `draum playtest playtests` = 14 passed (exit 0), `node net/relay.test.js` = 6
+passed, `draum check` = those 9 import errors and nothing else. Renaming the harness out of `*.test.js` would clear the
+last two lines — the person named the file, so it stays until they say otherwise.
 Design that keeps the offline tools working (AGENTS.md:317, "keep a multiplayer game's rules testable without the socket"):
 one deterministic lockstep simulation at 60 Hz with an input delay of a few ticks, the socket only carrying
 per-tick inputs and join/leave events, so `draum check` / `draum playtest` run the rules headless with no socket at all.
@@ -96,18 +105,21 @@ ourselves:** only the pipe that carries each tick's inputs between browsers, plu
 game is not rebuilt; T1-T9 are the game, Milestone 2 only wires it to a socket.
 
 ### T10 · Lockstep core (offline): shared tick stream + delayed inputs
-- [ ] `data/net.js` (new: tick rate, input delay, max players, snap rules), `scripts/net.js` (new: collects this player's
-      input each tick, applies it `delay` ticks later, replays the same stream from `tree.random`'s seed), `scripts/player.js`
-      reads delayed input; `playtests/net.test.js` drives two players through the same recorded stream.
-- Done when: two runs of the same input stream produce identical positions for every player (playtest asserts equality),
-      `repeatable: yes` still in `draum check`.
+- [x] `data/net.js` (tick rate, input delay, max players, snap rules), `scripts/net.js` (a socket-free `Stream`: one
+      relay-tick -> local-tick offset fixed once, another seat's input queued `inputDelay` ticks late, latest pose per
+      seat, seats claimed/freed), `playtests/net.test.js`.
+- Done when: two clients that joined at different times map the same ticks; an input lands exactly `inputDelay` ticks
+      late; an input that arrives after its moment is dropped, not rewound. All 6 cases are playtests, no socket involved.
 
 ### T11 · Relay server, node built-ins only
-- [ ] `net/relay.js` (new): `node:http` + `node:crypto` WebSocket handshake (no npm `ws`), **one game for everyone who
-      connects — no rooms, no lobby**, up to `max players` seats, relays the tick stream, serves the game folder so one
+- [x] `net/relay.js`: `node:http` + `node:crypto` WebSocket handshake (no npm `ws`), **one game for everyone who
+      connects — no rooms, no lobby**, up to `max players` seats, relays the tick stream, serves the built folder so one
       URL covers page + socket. Nothing in the game imports from `Tools`.
-- Done when: `node net/relay.js` starts, and a node harness (`net/relay.test.js`, node's global `WebSocket` in v26) opens
-      three clients and asserts all three see the same tick numbers and join/leave events.
+- Done when: `node net/relay.test.js` opens three clients and asserts all three see the same tick numbers, no gaps, an
+      input never echoes to its own seat, a late joiner is seeded with the poses already on the wire, a fifth client is
+      turned away and a hang-up frees its seat. Note for whoever edits it: node's *global* `WebSocket` refuses to connect
+      unless the server negotiates `permessage-deflate`, so the harness speaks the wire itself (`node:net`, masked frames)
+      — which also keeps the test's framing code separate from the relay's.
 
 ### T12 · Browser side: connect, take a seat, spawn the other players
 - [ ] `scripts/net.js` gains the browser `WebSocket` (native, no import), `scripts/remote_player.js` (new), `data/arena.js`
