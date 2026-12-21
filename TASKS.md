@@ -87,14 +87,15 @@ The person chose hand-rolled netcode and pointed at `Tools/cf/cloudflared.exe`. 
 multiplayer still stands — draum contributes nothing *to the multiplayer layer* (no lobby, no socket, no replication),
 so that one layer is ours to write. It contributes nothing to *the game*, which is already built in T1-T9.
 
-**`draum check` carve-out (person, 2026-12-20):** the checker lints every `.js`/`.mjs` in the folder and its import
-allowlist cannot take `node:*`. The person accepted this: `draum check` must be 0 errors **in game files**; the relay's
-9 `node:http`/`node:crypto`/`node:fs`/`node:path`/`node:url` import errors are the known netcode exception (there is no
-in-folder spot or extension that avoids them — verified with probes), and the relay's own gate is `node net/relay.test.js`.
-The same folder-wide glob means bare `draum playtest` also tries to load `net/relay.test.js` in a browser and reports it
-as 1 failed; the gates as they are now: `draum playtest playtests` = 18 passed (exit 0), `node net/relay.test.js` = 6
-passed, `draum check` = those 9 import errors and nothing else. Renaming the harness out of `*.test.js` would clear the
-last two lines — the person named the file, so it stays until they say otherwise.
+**`draum check` carve-out — resolved 2026-12-21 (the person's choice, after seeing what the carve-out cost).** The checker
+lints every `.js`/`.mjs` in the folder it builds and its import allowlist cannot take `node:*`. Leaving the relay at
+`net/relay.js` (the person's first decision, 2026-12-20) meant `draum check` exited 1 with those 9 import errors — and,
+discovered at T13, `draum build` then refuses to write `dist/` at all, which is exactly the folder the relay has to serve,
+so no tunnel link was possible. The checker **skips dot-folders** (proved by planting a bad-import file in `.probenet/`
+and watching the count stay at 9), so `git mv net/relay.js .net/relay.js` + the same for the harness clears every gate at
+once: `draum check` = 0 errors 0 warnings, `draum build` writes `dist/`, bare `draum playtest` = 18 passed (no more
+browser attempt on the node harness), `node .net/relay.test.js` = 6 passed. `net/README.md` stays in plain `net/` — a `.md`
+is never linted, and it is the human-facing instructions.
 Design that keeps the offline tools working (AGENTS.md:317, "keep a multiplayer game's rules testable without the socket"):
 one deterministic lockstep simulation at 60 Hz with an input delay of a few ticks, the socket only carrying
 per-tick inputs and join/leave events, so `draum check` / `draum playtest` run the rules headless with no socket at all.
@@ -112,10 +113,10 @@ game is not rebuilt; T1-T9 are the game, Milestone 2 only wires it to a socket.
       late; an input that arrives after its moment is dropped, not rewound. All 6 cases are playtests, no socket involved.
 
 ### T11 · Relay server, node built-ins only
-- [x] `net/relay.js`: `node:http` + `node:crypto` WebSocket handshake (no npm `ws`), **one game for everyone who
+- [x] `.net/relay.js` (moved out of `net/` on 2026-12-21 so draum's checker never sees it — see the carve-out note): `node:http` + `node:crypto` WebSocket handshake (no npm `ws`), **one game for everyone who
       connects — no rooms, no lobby**, up to `max players` seats, relays the tick stream, serves the built folder so one
       URL covers page + socket. Nothing in the game imports from `Tools`.
-- Done when: `node net/relay.test.js` opens three clients and asserts all three see the same tick numbers, no gaps, an
+- Done when: `node .net/relay.test.js` opens three clients and asserts all three see the same tick numbers, no gaps, an
       input never echoes to its own seat, a late joiner is seeded with the poses already on the wire, a fifth client is
       turned away and a hang-up frees its seat. Note for whoever edits it: node's *global* `WebSocket` refuses to connect
       unless the server negotiates `permessage-deflate`, so the harness speaks the wire itself (`node:net`, masked frames)
@@ -128,7 +129,8 @@ game is not rebuilt; T1-T9 are the game, Milestone 2 only wires it to a socket.
       line in `scenes/main.scene.js`, 4 new tests in `playtests/net.test.js`. `data/arena.js` was not touched — peers spawn
       from its existing `spawns` table; peer body sizes are `Remote` class fields, since a third data file would have broken
       the 3-file cap.
-- Done when: offline playtests still pass (they do: 18), `draum check` clean apart from the accepted 9 netcode import errors,
+- Done when: offline playtests still pass (they do: 18), `draum check` clean (it became clean at T13, when the relay moved
+      to `.net/` — at T12 it carried the accepted 9 netcode import errors and nothing else),
       a `draum run` with no `?net=1` shows `sock=null peers={}` and never opens a socket, and `see` on the peer test shows a
       peer capsule standing on the arena floor. **Two engine traps found here, keep them fixed:** `node(Class, …)` called from
       a script at runtime returns an unbuilt spec (spawn with `new Remote()` + set fields + `addChild`), and a live node's
@@ -138,11 +140,24 @@ game is not rebuilt; T1-T9 are the game, Milestone 2 only wires it to a socket.
       drive two browsers, and `draum run`/`see` take no URL, so the socket path is never exercised headless.
 
 ### T13 · Tunnel for friends + host instructions
-- [ ] `net/README.md` (new): the exact commands (`draum build`, `node net/relay.js`,
-      `Tools/cf/cloudflared.exe tunnel --url http://localhost:<port>`); `net/relay.js` serves the built folder.
-- Done when: the tunnel prints one URL; two browsers at it see each other's shots. **Human-verified only** — no draum
-      command can drive two browsers; state that in the handoff. A quick tunnel URL is public and unauthenticated, so say
-      who you are handing it to.
+- [x] `net/README.md` (new, plain text so it is never linted): the three commands in order — `draum build` → `node
+      .net/relay.js` (port 8080 from `data/net.js`) → `Tools\cf\cloudflared.exe tunnel --url http://localhost:8080` — why
+      one URL covers page and socket (the relay serves `dist/` and answers `/ws` on the same port, which is what
+      `scripts/net.js` needs for `wss://<window.location.host>/ws`), the redirect `/` → `/?net=1`, seat limit and how a
+      seat frees, and a "before you send the link anywhere" section: a quick tunnel URL is public, unauthenticated, unlisted
+      and live until `cloudflared` stops, with `--allowed-mail` or a named + `route dns` tunnel as the gated alternatives.
+- Done when: the tunnel prints one URL, the page loads through it, and the socket opens. **What I checked on 2026-12-21:**
+      `draum build` → `dist/` (5.48 MB); relay's own line `relay on http://localhost:8080/ws - 60 ticks/s, 4 seats, serving
+      …\dist`; `curl` at `https://<tunnel>/` → 302 → `/?net=1` → 200, 466 chars = `dist/index.html`; a raw upgrade request
+      through the tunnel → `HTTP/1.1 101` with `Sec-WebSocket-Accept` byte-equal to the sha1 the relay should send. The
+      relay and `cloudflared` were both still running when the link was handed over, so it works the moment they click it.
+- **Not proven, do not claim it:** two browsers seeing each other's shots — no draum command drives two pages. The tunnel
+      URL, the port and "who it is for" belong in the handoff, never in a public issue or screenshot.
+- **A probe that failed twice, then stopped:** sending real frames through the tunnel from a hand-written `node:tls` client
+      got `HTTP/1.1 530` from Cloudflare with the frames sent in the same burst as the upgrade, then silence once they were
+      sent after the `101`. `curl`'s handshake through the same URL succeeds, and `node .net/relay.test.js` proves frames
+      flow on a direct connection, so this looks like the probe (or Cloudflare's proxying of it), not the relay. Left alone
+      on purpose — the human test at T13 is the real check.
 
 ## Later milestones (expand only when reached)
 - T14+ · Remote-pellet interpolation and reconciliation, arena dressing and skap assets (`draum skap check|render|animate`),

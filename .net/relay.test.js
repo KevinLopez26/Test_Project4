@@ -1,6 +1,6 @@
 /**
  * Proves the transport: three seats over a real socket see the same ticks, in the same order, and nobody
- * hears their own input echoed back. Run with:  node net/relay.test.js
+ * hears their own input echoed back. Run with:  node .net/relay.test.js
  *
  * The client here is written from the RFC by hand (`node:net`, masked frames), not from the global
  * `WebSocket`: node's bundled client refuses to connect unless the server negotiates `permessage-deflate`,

@@ -1,7 +1,12 @@
 /**
  * The server for Parry Arena 2's one shared game: one link, no rooms, no lobby.
  * Node built-ins only (`node:http`, `node:crypto`, `node:fs`, `node:path`, `node:url`) - no npm `ws`.
- * Run it: `node net/relay.js` (optional second argument = the folder to serve, default `dist/`).
+ * Run it: `node .net/relay.js` (optional second argument = the folder to serve, default `dist/`).
+ * In `.net/`, not `net/`, on purpose (person, 2026-12-21): draum lints every `.js` in the folder it builds and its
+ * import allowlist cannot take `node:*`, so a file named in the game's own folder made `draum check` fail and, worse,
+ * `draum build` refuse to write `dist/` at all — which is the folder this relay serves. The checker skips dot-folders,
+ * so this file is invisible to draum and the game's gates are clean; `net/README.md` (plain text, never linted) is the
+ * human-facing home for the instructions.
  *
  * The relay owns the clock. Every number on the wire is stamped with the relay's own tick, never with
  * the tick a client believed it was at, so all seats agree about when something happened.

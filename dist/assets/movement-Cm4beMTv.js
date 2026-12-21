@@ -1,0 +1,1 @@
+import{t as e}from"./rolldown-runtime-P3Pd_6ND.js";var t=e({jump:()=>r,run:()=>n}),n={speed:6,airControl:.85},r={impulse:7.5,doubleImpulse:7,airWindow:.9,maxJumps:2};export{t as n,n as r,r as t};

@@ -2,6 +2,14 @@
 
 Newest entry at the top (<= 6 lines each). Delete old entries periodically—git log holds history.
 
+## T13 done — the link works, and every draum gate is clean now
+- **Task:** T13 (done) — plus the dot-folder decision that unblocked it (person, 2026-12-21).
+- **Changed:** `git mv net/relay.js .net/relay.js` and `net/relay.test.js` → `.net/relay.test.js` (draum's checker skips dot-folders, so the 9 `node:*` import errors vanished and `draum build` stopped refusing to write `dist/` — the folder the relay serves; both files document why they live there); `net/README.md` (new) with the three commands, the one-URL page+socket explanation, and the public/unauthenticated warning.
+- **Verified:** `draum check` = ok, 0 errors 0 warnings, `repeatable: yes`; `draum playtest` (bare) = 18 passed; `node .net/relay.test.js` = 6 passed; `draum build` → `dist/` (5.48 MB); through the live tunnel: `/` → 302 → `/?net=1` → 200 with 466 chars = `dist/index.html`, and a raw upgrade to `/ws` came back `HTTP/1.1 101` with a `Sec-WebSocket-Accept` byte-identical to the sha1 the relay should send.
+- **Link handed over** (relay + `cloudflared` both left running so it works when clicked): **https://gain-density-baseball-california.trycloudflare.com** — public, unauthenticated, unlisted, live until `cloudflared` stops; close it when you are done playing.
+- **Not verified (human):** two real browsers seeing each other's shots. A hand-written `node:tls` frame probe through the tunnel failed twice (`530`, then silence) while `curl`'s handshake through the same URL succeeds — probe/Cloudflare suspect, not the relay; logged in `TASKS.md`.
+- **Next:** Milestone 1 gaps — T3 dash, T4 wall bounce, T5 ricocheting pellet, T6 paddle-swipe parry, T7 revolver, T8 bots, T9 HUD/round loop. `CLAUDE.md` still names `net/relay.js`; ask before touching it.
+
 ## T12 done — browser side: link, seats, peer bodies
 - **Task:** T12 (done). 3 source files + playtest.
 - **Changed:** `scripts/net.js` — a `Link` node: native `WebSocket` opened only when the URL has `?net=1` (`// habit-ok: websocket`), `receive(msg)` as the socket-free seam, `arrive`/`spawn`/`depart` claim seats and add or free a body per seat, sends `['i',…]` every tick and `['p',…]` every `snapshotEvery`; `scripts/remote_player.js` (new) — a `CharacterBody3D` peer whose capsule + placeholder skin are built in the constructor, that walks on records `inputDelay` ticks late with the same run/jump math as `Player`, and chases the latest pose with `chaseLerp`, teleporting past `teleportPast`; `scenes/main.scene.js` gains `node(Link, { name: 'Net' })`; 4 new tests in `playtests/net.test.js`.
