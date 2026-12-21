@@ -2,6 +2,14 @@
 
 Newest entry at the top (<= 6 lines each). Delete old entries periodically—git log holds history.
 
+## T12 done — browser side: link, seats, peer bodies
+- **Task:** T12 (done). 3 source files + playtest.
+- **Changed:** `scripts/net.js` — a `Link` node: native `WebSocket` opened only when the URL has `?net=1` (`// habit-ok: websocket`), `receive(msg)` as the socket-free seam, `arrive`/`spawn`/`depart` claim seats and add or free a body per seat, sends `['i',…]` every tick and `['p',…]` every `snapshotEvery`; `scripts/remote_player.js` (new) — a `CharacterBody3D` peer whose capsule + placeholder skin are built in the constructor, that walks on records `inputDelay` ticks late with the same run/jump math as `Player`, and chases the latest pose with `chaseLerp`, teleporting past `teleportPast`; `scenes/main.scene.js` gains `node(Link, { name: 'Net' })`; 4 new tests in `playtests/net.test.js`.
+- **Verified:** `draum check` = the accepted 9 netcode import errors only, 0 warnings; `draum playtest playtests` = 18 passed (`joiner seeded at x 4.00`, `peer speed per tick 0,0,0,0,0,0,6,6,6`, `after a 14 m pose 14.00`, `after a 1.5 m pose 14.53`); `draum run --seconds 3` clean with `sock=null peers={}` and no socket opened; `draum see --replay …inputdelay… --camera "7,1.5,0:4,0.8,0"` (shots/t12-peer-side.png): an upright red capsule standing on the grey floor beside the centre vault, a blue capsule (the local body) near the far wall, walls and HUD text intact.
+- **Engine traps found, fixed in code comments:** runtime `node(Class,…)` returns an unbuilt spec (use `new` + `addChild`); `position` is read-only on a live node (use `.set`); a peer's `CollisionShape3D` must exist before it enters or it drops through the floor.
+- **Not verified (human):** two real browsers at one URL seeing each other move — T13 only; nothing headless touches the socket.
+- **Next:** T13 — `net/README.md` + the cloudflare tunnel link for friends.
+
 ## T11 done — relay server (node built-ins) + its node harness
 - **Task:** T11 (done). 2 new files, no game file touched.
 - **Changed:** `net/relay.js` — `node:http` upgrade + `node:crypto` sha1 (no npm `ws`), hand-rolled frame reader (TCP chunks can split a frame), one game for everyone who connects (no rooms), seats up to `net.maxPlayers`, re-stamps every tick on the wire with its own clock, serves `dist/` and redirects `/` to `/?net=1`, refuses a path outside the served folder. `net/relay.test.js` speaks the wire itself over `node:net` with its own masked frames, because node's global `WebSocket` refuses to connect unless the server negotiates `permessage-deflate`.

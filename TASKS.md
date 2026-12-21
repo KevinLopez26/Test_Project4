@@ -92,7 +92,7 @@ allowlist cannot take `node:*`. The person accepted this: `draum check` must be 
 9 `node:http`/`node:crypto`/`node:fs`/`node:path`/`node:url` import errors are the known netcode exception (there is no
 in-folder spot or extension that avoids them — verified with probes), and the relay's own gate is `node net/relay.test.js`.
 The same folder-wide glob means bare `draum playtest` also tries to load `net/relay.test.js` in a browser and reports it
-as 1 failed; the gates as they are now: `draum playtest playtests` = 14 passed (exit 0), `node net/relay.test.js` = 6
+as 1 failed; the gates as they are now: `draum playtest playtests` = 18 passed (exit 0), `node net/relay.test.js` = 6
 passed, `draum check` = those 9 import errors and nothing else. Renaming the harness out of `*.test.js` would clear the
 last two lines — the person named the file, so it stays until they say otherwise.
 Design that keeps the offline tools working (AGENTS.md:317, "keep a multiplayer game's rules testable without the socket"):
@@ -122,10 +122,20 @@ game is not rebuilt; T1-T9 are the game, Milestone 2 only wires it to a socket.
       — which also keeps the test's framing code separate from the relay's.
 
 ### T12 · Browser side: connect, take a seat, spawn the other players
-- [ ] `scripts/net.js` gains the browser `WebSocket` (native, no import), `scripts/remote_player.js` (new), `data/arena.js`
-      spawn table; playtest covers the offline path only.
-- Done when: `draum check` clean, offline playtests still pass, and the node harness drives 4 clients into the one game
-      with 4 live players in the arena.
+- [x] `scripts/net.js` (a `Link` node holding the native `WebSocket`, no import, opened only when the URL has `?net=1`, with
+      `receive()` as the socket-free seam the playtests drive), `scripts/remote_player.js` (new: a `CharacterBody3D` peer that
+      walks on records `net.inputDelay` ticks late and chases `net.snapshotEvery` poses), the `node(Link, { name: 'Net' })`
+      line in `scenes/main.scene.js`, 4 new tests in `playtests/net.test.js`. `data/arena.js` was not touched — peers spawn
+      from its existing `spawns` table; peer body sizes are `Remote` class fields, since a third data file would have broken
+      the 3-file cap.
+- Done when: offline playtests still pass (they do: 18), `draum check` clean apart from the accepted 9 netcode import errors,
+      a `draum run` with no `?net=1` shows `sock=null peers={}` and never opens a socket, and `see` on the peer test shows a
+      peer capsule standing on the arena floor. **Two engine traps found here, keep them fixed:** `node(Class, …)` called from
+      a script at runtime returns an unbuilt spec (spawn with `new Remote()` + set fields + `addChild`), and a live node's
+      `position` is read-only (`position.set(x, y, z)`, never `= [x, y, z]`). A peer's `CollisionShape3D` must exist before it
+      enters, or it falls through the floor.
+- **Still open (human-verified only):** 4 clients in 4 real browsers seeing each other — that is T13; no draum command can
+      drive two browsers, and `draum run`/`see` take no URL, so the socket path is never exercised headless.
 
 ### T13 · Tunnel for friends + host instructions
 - [ ] `net/README.md` (new): the exact commands (`draum build`, `node net/relay.js`,

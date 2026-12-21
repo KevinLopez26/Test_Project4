@@ -99,3 +99,73 @@ test('a late joiner is told where everyone already is', async (t) => {
   t.expect(joiner.poseOf(0).pose).toEqual(pose.pose);
   t.expect(pose.at).toBe(620); // the newest snapshot, not the sim's last tick
 });
+
+/** The same rules again, now through the node the scene makes. `receive` is the entry the socket uses, so these
+ * tests a whole game with no server, no browser socket and no tunnel. */
+
+test('offline, the net node opens no socket and makes no peers', async (t) => {
+  const link = t.find('Net');
+  t.expect(link.sock).toBeNull();
+  t.expect(link.seat).toBe(-1);
+  t.expect(link.peers.size).toBe(0);
+});
+
+test('a peer walks on an input that arrives inputDelay ticks late', async (t) => {
+  const link = t.find('Net');
+  link.receive(['c', 100]); // the relay's clock, against this page's tick
+  link.receive(['j', 0, [0, 1], [[1, packPose({ x: 4, y: 0.8, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0 })]]]);
+
+  const peer = link.peers.get(1);
+  t.expect(peer).toBeTruthy();
+  await t.ticks(1);
+  t.log('joiner seeded at x', peer.position.x.toFixed(2));
+  t.expect(Math.abs(peer.position.x - 4)).toBeLessThan(0.01);
+
+  link.receive(['i', 101, 1, packInput({ mvx: 1, mvy: 0, jump: false, yaw: 0, pitch: 0 })]);
+  const speeds = [];
+  for (let n = 0; n < net.inputDelay + 3; n++) {
+    await t.ticks(1);
+    speeds.push(peer.velocity.x);
+  }
+  t.log('peer speed per tick', speeds.map((v) => v.toFixed(1)).join(','));
+  t.expect(speeds.slice(0, net.inputDelay)).toEqual(Array(net.inputDelay).fill(0));
+  t.expect(speeds[net.inputDelay]).toBeGreaterThan(0);
+});
+
+test('a pose past teleportPast snaps, a nearer one is leaned toward', async (t) => {
+  const link = t.find('Net');
+  link.receive(['c', 200]);
+  link.receive(['j', 0, [0, 2], [[2, packPose({ x: 0, y: 0.8, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0 })]]]);
+
+  const peer = link.peers.get(2);
+  t.expect(peer.position.x).toBe(0); // seeded where its join said it was
+
+  // y 0.8 is where a 1.6 m capsule rests on the floor, so only x is off once the peer settles.
+  link.receive(['p', 260, 2, packPose({ x: 14, y: 0.8, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0 })]);
+  await t.ticks(1);
+  t.log('after a 14 m pose', peer.position.x.toFixed(2));
+  t.expect(Math.abs(peer.position.x - 14)).toBeLessThan(0.05); // snapped there rather than walked
+
+  link.receive(['p', 280, 2, packPose({ x: 15.5, y: 0.8, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0 })]);
+  await t.ticks(1);
+  t.log('after a 1.5 m pose', peer.position.x.toFixed(2));
+  t.expect(peer.position.x).toBeGreaterThan(14);
+  t.expect(peer.position.x).toBeLessThan(15.5); // leaned part of the way, not snapped
+});
+
+test("a seat that hangs up retires its body, and the game still runs alone", async (t) => {
+  const link = t.find('Net');
+  link.receive(['c', 300]);
+  link.receive(['j', 0, [0, 3], [[3, packPose({ x: -4, y: 0.8, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0 })]]]);
+  t.expect(link.peers.has(3)).toBeTruthy();
+
+  link.receive(['l', 3, [0]]);
+  await t.ticks(1);
+  t.expect(link.peers.has(3)).toBeFalsy();
+  t.expect(t.tree.find('Seat3')).toBeNull();
+
+  link.receive(['x', 'full']);
+  t.expect(link.refused).toBe('full'); // a fifth client through the same relay is turned away, not crashed
+  await t.ticks(2);
+  t.expect(t.tree.ended).toBeNull();
+});

@@ -1,4 +1,7 @@
 import { net } from '../data/net.js';
+import { Input, Node3D } from 'draum';
+import { Remote } from '../scripts/remote_player.js';
+import { spawns } from '../data/arena.js';
 
 /**
  * One tick stream, shared by every seat. Deliberately socket-free, so `draum check` and `draum playtest`
@@ -115,4 +118,126 @@ export function packPose(p) {
 
 export function unpackPose(a) {
   return { x: a[0], y: a[1], z: a[2], vx: a[3], vy: a[4], vz: a[5], yaw: a[6] };
+}
+
+/**
+ * The one node in the page that talks to the relay. It holds the `Stream`, opens the socket only when the page
+ * arrives through the relay (`/?net=1`, which `net/relay.js` redirects `/` to), spawns a `Remote` body per other
+ * seat and feeds each one its delayed input. With no `net=1` in the address — every `draum check`, `run` and
+ * `playtest` — `sock` stays null and the game is single player, offline, exactly as it was.
+ *
+ * The relay's messages are `['c', tick]`, `['i', tick, seat, input]`, `['p', tick, seat, pose]`,
+ * `['j', seat, seats, poses]`, `['l', seat, seats]`, `['x', why]`. `receive` is the same entry the socket uses, so a
+ * playtest can drive a whole game with no server at all.
+ */
+export class Link extends Node3D {
+  seat = -1;
+  refused = '';
+  sock = null; // stays null for every offline run: check, run, see and playtest never open a socket
+
+  ready() {
+    this.stream = new Stream(net);
+    this.peers = new Map(); // seat -> Remote body
+    this.home = this.getParent();
+    this.player = this.home.getNodeOrNull('Player');
+
+    let query = '';
+    try {
+      query = window.location.search;
+    } catch (e) {
+      query = '';
+    }
+    if (/net=1/.test(query)) this.connect();
+  }
+
+  connect() {
+    const secure = window.location.protocol === 'https:' ? 'wss' : 'ws';
+    // The socket is the hand-rolled netcode the person approved; the game's rules stay testable without it.
+    const sock = new WebSocket(`${secure}://${window.location.host}${net.socketPath}`); // habit-ok: websocket
+    sock.onmessage = (e) => this.receiveMsg(e.data);
+    this.sock = sock;
+  }
+
+  physicsProcess(dt) {
+    this.stream.advance(this.tree.tick);
+    // The keys this player pressed this tick, taken once so the relay copy and the local body agree.
+    this.mine = Input.getVector('left', 'right', 'forward', 'back');
+    this.mineJump = Input.isActionJustPressed('jump');
+
+    for (const due of this.stream.takeInputs(this.tree.tick)) {
+      const peer = this.peers.get(due.seat);
+      if (peer) peer.due = unpackInput(due.input);
+    }
+  }
+
+  // After physics, so the pose sent is the one the body actually ended the tick in.
+  process(dt) {
+    if (!this.sock || this.sock.readyState !== 1 || this.seat < 0) return;
+    const body = this.player;
+    this.sock.send(JSON.stringify(['i', packInput({ mvx: this.mine.x, mvy: this.mine.y, jump: this.mineJump, yaw: body.yaw, pitch: body.pitch })]));
+    if (this.tree.tick % net.snapshotEvery === 0) {
+      this.sock.send(JSON.stringify(['p', packPose({ x: body.position.x, y: body.position.y, z: body.position.z, vx: body.velocity.x, vy: body.velocity.y, vz: body.velocity.z, yaw: body.yaw })]));
+    }
+  }
+
+  receiveMsg(text) {
+    let msg;
+    try {
+      msg = JSON.parse(text);
+    } catch (e) {
+      return;
+    }
+    this.receive(msg);
+  }
+
+  receive(msg) {
+    if (!Array.isArray(msg) || !msg.length) return;
+    const kind = msg[0];
+    if (kind === 'c') this.stream.clock(msg[1], this.tree.tick);
+    else if (kind === 'i') this.stream.queueInput(msg[1], msg[2], msg[3]);
+    else if (kind === 'p') {
+      this.stream.notePose(msg[1], msg[2], unpackPose(msg[3]));
+      const peer = this.peers.get(msg[2]);
+      if (peer) peer.setPose(unpackPose(msg[3]), this.stream.lag);
+    } else if (kind === 'j') this.arrive(msg[1], msg[2], msg[3]);
+    else if (kind === 'l') this.depart(msg[1]);
+    else if (kind === 'x') this.refused = String(msg[1]); // the relay had no free seat: this page stays single player
+  }
+
+  /** You are `seat`; `seats` are aboard; `poses` says where they already are, so a late joiner sees them there. */
+  arrive(seat, seats, poses) {
+    this.seat = seat;
+    this.stream.join(seat);
+    for (const row of poses) {
+      if (row[0] === seat || this.peers.has(row[0])) continue;
+      this.spawn(row[0], unpackPose(row[1]));
+    }
+    // Aboard but not described yet: it has never sent a pose, so start it at a spawn and wait for its first one.
+    for (const s of seats) if (s !== seat && !this.peers.has(s)) this.spawn(s, null);
+  }
+
+  /** Peers are made with `new`, not `node()`: a `node()` call outside a scene file stays an unbuilt spec. */
+  spawn(seat, pose) {
+    const body = new Remote();
+    body.name = `Seat${seat}`;
+    body.seat = seat;
+    // `position` is a read-only Vector3 on a live node, so it is set, not replaced. A seat with no pose yet is new
+    // aboard and starts at a spawn.
+    const at = pose ? [pose.x, pose.y, pose.z] : spawns[0].pos;
+    body.position.set(at[0], at[1], at[2]);
+    if (pose) body.setPose(pose, 0);
+    this.addChild(body); // body.ready() runs here, and makes its own capsule shape and placeholder skin
+    this.peers.set(seat, body);
+    return body;
+  }
+
+  depart(seat) {
+    const body = this.peers.get(seat);
+    if (body) {
+      body.queueFree();
+      this.peers.delete(seat);
+    }
+    this.stream.leave(seat);
+    if (seat === this.seat) this.seat = -1; // our own seat went: the relay closed this page
+  }
 }

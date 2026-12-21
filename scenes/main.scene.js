@@ -1,5 +1,6 @@
 import { node, Node3D, StaticBody3D, CollisionShape3D, MeshInstance3D, DirectionalLight3D, WorldEnvironment, Camera3D } from 'draum';
 import { Player } from '../scripts/player.js';
+import { Link } from '../scripts/net.js';
 import { view, arena, bodies, spawns } from '../data/arena.js';
 
 const colorOf = { floor: arena.floorColor, wall: arena.wallColor, ledge: arena.ledgeColor, vault: arena.vaultColor };
@@ -27,4 +28,7 @@ export default node(Node3D, { name: 'Main' }, [
     node(MeshInstance3D, { mesh: { shape: 'capsule', radius: 0.4, height: 1.6 }, material: { color: '#4a7bd0', roughness: 0.5 } }),
     node(Camera3D, { name: 'Eyes', position: [0, view.eye, 0] }),
   ]),
+
+  // the page's one line to the relay; peers are added under it as seats arrive
+  node(Link, { name: 'Net' }),
 ]);
