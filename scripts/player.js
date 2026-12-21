@@ -1,12 +1,13 @@
 import { CharacterBody3D, Input } from 'draum';
 import { view } from '../data/arena.js';
+import { run, jump } from '../data/movement.js';
 
 /** First-person: the pointer turns the view, movement is relative to where the view faces. */
 export class Player extends CharacterBody3D {
-  speed = 6;
-  jumpSpeed = 7.5;
   yaw = 0;
   pitch = 0;
+  jumpsUsed = 0;
+  airTime = 0;
 
   ready() {
     this.yaw = this.rotation.y;
@@ -26,18 +27,29 @@ export class Player extends CharacterBody3D {
     const dir = Input.getVector('left', 'right', 'forward', 'back');
     const c = Math.cos(this.yaw);
     const s = Math.sin(this.yaw);
-    this.velocity.x = c * dir.x + s * dir.y;
-    this.velocity.z = -s * dir.x + c * dir.y;
-    this.velocity.x *= this.speed;
-    this.velocity.z *= this.speed;
-    if (this.isOnFloor()) {
-      if (Input.isActionJustPressed('jump')) {
-        this.velocity.y = this.jumpSpeed;
+    const onFloor = this.isOnFloor();
+    const steer = onFloor ? 1 : run.airControl;
+    this.velocity.x = (c * dir.x + s * dir.y) * run.speed * steer;
+    this.velocity.z = (-s * dir.x + c * dir.y) * run.speed * steer;
+
+    if (onFloor) {
+      this.jumpsUsed = 0;
+      this.airTime = 0;
+    } else {
+      this.airTime += dt;
+    }
+    if (Input.isActionJustPressed('jump')) {
+      if (this.jumpsUsed === 0) {
+        this.velocity.y = jump.impulse;
+        this.jumpsUsed = 1;
+        this.tree.playSound('jump');
+      } else if (this.jumpsUsed < jump.maxJumps && this.airTime <= jump.airWindow) {
+        this.velocity.y = jump.doubleImpulse;
+        this.jumpsUsed += 1;
         this.tree.playSound('jump');
       }
-    } else {
-      this.velocity.y += this.tree.gravity * dt;
     }
+    if (!onFloor) this.velocity.y += this.tree.gravity * dt;
     this.moveAndSlide();
 
     this.rotation.y = this.yaw;

@@ -41,7 +41,7 @@ paddle) · `wall bounce` reuses `jump` while wall-contacting · `cock` (mouse:ri
       eye height, no follow cam, no coins.
 
 ### T2 · Run + double jump
-- [ ] `data/movement.js` (new), `scripts/player.js`, `playtests/movement.test.js`.
+- [x] `data/movement.js` (new), `scripts/player.js`, `playtests/movement.test.js`.
       Air control only while airborne; second `jump` inside the air window adds the double-jump impulse once.
 - Done when: playtest presses `jump@0.5 jump@0.8` and sees a second impulse (`vy` rising twice) and lands; one jump only
       when a third press follows.
@@ -81,9 +81,11 @@ paddle) · `wall bounce` reuses `jump` while wall-contacting · `cock` (mouse:ri
 - Done when: playtest sees chamber pips and parry tally change; round ends and respawns per `data/arena.js`.
 
 ## Milestone 2 — netcode for 4+ players (the person's approved exception, 2026-12-20)
+**Order note (person, 2026-12-20):** Milestone 2 is being built first, at their request; T3-T9 come after it.
 The person chose hand-rolled netcode and pointed at `Tools/cf/cloudflared.exe`. This overrides two project rules
 ("no `WebSocket`", "no unapproved dependencies") **by their decision**; `CLAUDE.md`'s line that draum v1 has no
-multiplayer still stands — the engine contributes nothing here, we build the transport.
+multiplayer still stands — draum contributes nothing *to the multiplayer layer* (no lobby, no socket, no replication),
+so that one layer is ours to write. It contributes nothing to *the game*, which is already built in T1-T9.
 Design that keeps the offline tools working (AGENTS.md:317, "keep a multiplayer game's rules testable without the socket"):
 one deterministic lockstep simulation at 60 Hz with an input delay of a few ticks, the socket only carrying
 per-tick inputs and join/leave events, so `draum check` / `draum playtest` run the rules headless with no socket at all.
