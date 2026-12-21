@@ -1,1 +1,0 @@
-var e={format:1,name:`Parry Arena 2`,main:`scenes/main.scene.js`,seed:1,view:[1280,720]},t={left:[`KeyA`,`ArrowLeft`,`pad:lx-`],right:[`KeyD`,`ArrowRight`,`pad:lx+`],forward:[`KeyW`,`ArrowUp`,`pad:ly-`],back:[`KeyS`,`ArrowDown`,`pad:ly+`],jump:[`Space`,`pad:a`]},n={jump:[.8,,280,.02,.06,.12,,1.6,12]};export{e as game,t as input,n as sounds};

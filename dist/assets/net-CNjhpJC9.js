@@ -1,1 +1,0 @@
-import{t as e}from"./rolldown-runtime-P3Pd_6ND.js";var t=e({net:()=>n}),n={tickRate:60,inputDelay:6,maxPlayers:4,port:8080,socketPath:`/ws`,snapshotEvery:10,chaseLerp:.35,teleportPast:2};export{t as n,n as t};
