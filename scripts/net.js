@@ -127,12 +127,14 @@ export function unpackPose(a) {
  * `playtest` — `sock` stays null and the game is single player, offline, exactly as it was.
  *
  * The relay's messages are `['c', tick]`, `['i', tick, seat, input]`, `['p', tick, seat, pose]`,
- * `['j', seat, seats, poses]`, `['l', seat, seats]`, `['x', why]`. `receive` is the same entry the socket uses, so a
+ * `['j', seat, seats, poses]` (about *me*, sent only to me), `['n', seat, seats, poses]` (about *another* seat, sent
+ * to everyone else), `['l', seat, seats]`, `['x', why]`. `receive` is the same entry the socket uses, so a
  * playtest can drive a whole game with no server at all.
  */
 export class Link extends Node3D {
   seat = -1;
   refused = '';
+  hud = 'solo'; // the text shown in the HUD, kept readable by the playtests
   sock = null; // stays null for every offline run: check, run, see and playtest never open a socket
 
   ready() {
@@ -148,6 +150,7 @@ export class Link extends Node3D {
       query = '';
     }
     if (/net=1/.test(query)) this.connect();
+    else this.tree.ui.set('#seat', 'solo · offline'); // says which game it is on screen, instead of looking broken
   }
 
   connect() {
@@ -200,32 +203,72 @@ export class Link extends Node3D {
       const peer = this.peers.get(msg[2]);
       if (peer) peer.setPose(unpackPose(msg[3]), this.stream.lag);
     } else if (kind === 'j') this.arrive(msg[1], msg[2], msg[3]);
+    else if (kind === 'n') this.newcomer(msg[1], msg[2], msg[3]);
     else if (kind === 'l') this.depart(msg[1]);
-    else if (kind === 'x') this.refused = String(msg[1]); // the relay had no free seat: this page stays single player
+    else if (kind === 'x') {
+      this.refused = String(msg[1]); // the relay had no free seat: this page stays single player
+      this.hud = `no seat · ${this.refused}`;
+      this.tree.ui.set('#seat', this.hud);
+    }
   }
 
-  /** You are `seat`; `seats` are aboard; `poses` says where they already are, so a late joiner sees them there. */
+  /** You are `seat`: the relay sends this one to the socket that just took a seat, and to nobody else. */
   arrive(seat, seats, poses) {
+    if (this.seat >= 0 && this.seat !== seat) return; // a 'j' about someone else: never adopt another seat
+    if (this.seat < 0) this.takeSeat(seat); // first join only: this is the moment my seat number becomes known
     this.seat = seat;
     this.stream.join(seat);
-    for (const row of poses) {
-      if (row[0] === seat || this.peers.has(row[0])) continue;
-      this.spawn(row[0], unpackPose(row[1]));
-    }
-    // Aboard but not described yet: it has never sent a pose, so start it at a spawn and wait for its first one.
+    for (const row of poses) if (row[0] !== seat && row[1]) this.spawn(row[0], unpackPose(row[1]));
+    // Aboard but not described yet: it has never sent a pose, so start it at its own spawn.
     for (const s of seats) if (s !== seat && !this.peers.has(s)) this.spawn(s, null);
+    this.readout();
+  }
+
+  /** Another seat joined while you were already aboard: that seat is a body, and it is never you. */
+  newcomer(seat, seats, poses) {
+    if (seat === this.seat) return;
+    const row = poses.find((p) => p[0] === seat);
+    this.spawn(seat, row && row[1] ? unpackPose(row[1]) : null);
+    this.readout();
+  }
+
+  /** The HUD line that answers, from inside the page, "am I in the same game as my friend?" */
+  readout() {
+    const others = this.peers.size;
+    this.hud = this.seat < 0 ? 'no seat yet' : `seat ${this.seat} · ${others} other${others === 1 ? '' : 's'} aboard`;
+    this.tree.ui.set('#seat', this.hud);
+  }
+
+  /** The corner `data/arena.js` assigns a seat. The scene cannot know which seat a browser got, so the link places
+   * both sides: every page used to spawn its local player at `spawns[0]`, which is the other half of "I cannot see
+   * the other player" - two seats in one corner means one capsule around each camera. */
+  corner(seat) {
+    return spawns[((seat % spawns.length) + spawns.length) % spawns.length];
+  }
+
+  /** Move my own body into my seat's corner, facing the middle of the arena. */
+  takeSeat(seat) {
+    const home = this.corner(seat);
+    if (!home || !this.player) return;
+    this.player.position.set(home.pos[0], home.pos[1], home.pos[2]);
+    this.player.yaw = home.yaw; // only until the mouse moves, so the first view is down the arena, not into a wall
   }
 
   /** Peers are made with `new`, not `node()`: a `node()` call outside a scene file stays an unbuilt spec. */
   spawn(seat, pose) {
+    // Never a body for your own seat: that is the ghost copy that hid the other player, standing with its capsule
+    // around the local camera. And never a second body for one seat.
+    if (seat === this.seat || this.peers.has(seat)) return null;
+
     const body = new Remote();
     body.name = `Seat${seat}`;
     body.seat = seat;
     // `position` is a read-only Vector3 on a live node, so it is set, not replaced. A seat with no pose yet is new
-    // aboard and starts at a spawn.
-    const at = pose ? [pose.x, pose.y, pose.z] : spawns[0].pos;
+    // aboard and starts at its own corner, facing the middle, until its first snapshot arrives.
+    const at = pose ? [pose.x, pose.y, pose.z] : this.corner(seat).pos;
     body.position.set(at[0], at[1], at[2]);
     if (pose) body.setPose(pose, 0);
+    else body.yaw = this.corner(seat).yaw;
     this.addChild(body); // body.ready() runs here, and makes its own capsule shape and placeholder skin
     this.peers.set(seat, body);
     return body;
@@ -239,5 +282,6 @@ export class Link extends Node3D {
     }
     this.stream.leave(seat);
     if (seat === this.seat) this.seat = -1; // our own seat went: the relay closed this page
+    this.readout();
   }
 }

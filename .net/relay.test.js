@@ -1,12 +1,9 @@
 /**
- * Proves the transport: three seats over a real socket see the same ticks, in the same order, and nobody
- * hears their own input echoed back. Run with:  node .net/relay.test.js
- *
- * The client here is written from the RFC by hand (`node:net`, masked frames), not from the global
- * `WebSocket`: node's bundled client refuses to connect unless the server negotiates `permessage-deflate`,
- * which this relay deliberately does not (a browser proceeds uncompressed when the server declines it).
- * Re-implementing the framing in the test is deliberate - a test that shared the relay's framing code could
- * not catch a framing bug.
+ * Proves the transport: three seats over a real socket see the same ticks, that nobody hears its own input
+ * echoed back, and that a join message only ever names the seat it belongs to. Run with:  node .net/relay.test.js
+ * The client here is hand-written from the RFC (`node:net`, masked frames), not the global `WebSocket`: node's
+ * client refuses to connect unless the server negotiates `permessage-deflate`, which this relay declines. Sharing
+ * the relay's framing code could not catch a framing bug, so re-implementing it in the test is deliberate.
  */
 import assert from 'node:assert';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -35,6 +32,7 @@ class Sock {
     this.ticks = [];
     this.inputs = [];
     this.joins = [];
+    this.newseats = []; // 'n': another seat came aboard, this socket is not it
     this.leaves = [];
     this.rejected = null;
     this.fault = null; // a bad handshake is recorded, not thrown out of a socket handler
@@ -66,7 +64,13 @@ class Sock {
       const end = this.buf.indexOf('\r\n\r\n');
       if (end < 0) return;
       const head = this.buf.slice(0, end).toString('latin1');
-      if (!/^HTTP\/1\.1 101/.test(head)) this.fault = `status line: ${head.split('\r\n')[0]}`;
+      const lines = head.split('\r\n');
+      if (!/^HTTP\/1\.1 101/.test(lines[0])) this.fault = `status line: ${lines[0]}`;
+      // Chrome and Edge need both headers below. curl and `node:net` do not, which is how the old handshake —
+      // `HTTP/1.1 101 Upgrade: websocket`, i.e. the upgrade written into the status line where a reason phrase goes
+      // — passed this harness while every real browser tab failed to connect.
+      else if (!/^upgrade:\s*websocket$/im.test(head)) this.fault = `no 'Upgrade: websocket' header: ${head}`;
+      else if (!/^connection:\s*upgrade$/im.test(head)) this.fault = `no 'Connection: Upgrade' header: ${head}`;
       const want = acceptFor(this.key);
       const got = /sec-websocket-accept:\s*(\S+)/i.exec(head);
       if (!got || got[1] !== want) this.fault = `accept: got ${got && got[1]} want ${want}`; // base64 is case-sensitive
@@ -105,8 +109,9 @@ class Sock {
     if (msg[0] === 'c') this.ticks.push(msg[1]);
     else if (msg[0] === 'j') {
       this.joins.push(msg);
-      if (this.seat === null) this.seat = msg[1]; // the first 'j' is the one about me
-    } else if (msg[0] === 'i') this.inputs.push(msg);
+      this.seat = msg[1]; // 'j' is the only message that names this socket's own seat, and it arrives once
+    } else if (msg[0] === 'n') this.newseats.push(msg); // 'n' is about another seat, and never about me
+    else if (msg[0] === 'i') this.inputs.push(msg);
     else if (msg[0] === 'l') this.leaves.push(msg);
     else if (msg[0] === 'x') this.rejected = msg[1];
   }
@@ -126,10 +131,6 @@ class Sock {
       head.writeUInt16BE(pay.length, 2);
     }
     this.sock.write(Buffer.concat([head, key, pay]));
-  }
-
-  hello() {
-    this.say(['h']);
   }
 
   unique() {
@@ -163,8 +164,21 @@ async function main() {
     assert.deepEqual([peers.a.seat, peers.b.seat, peers.c.seat].sort(), [0, 1, 2]);
   });
 
+  await test("a join names one seat: 'j' only to that seat, 'n' to every other seat", async () => {
+    // One join message broadcast to everyone (the "I cannot see the other player" bug) handed an already-seated
+    // browser a stranger's seat number, and it then built a body for its own seat: a capsule around its own camera.
+    const order = ['a', 'b', 'c']; // they joined in this order, so a seat can only hear 'n' about later arrivals
+    for (let i = 0; i < order.length; i++) {
+      const p = peers[order[i]];
+      assert.strictEqual(p.joins.length, 1, `${order[i]} heard ${p.joins.length} messages about its own seat`);
+      assert.strictEqual(p.joins[0][1], p.seat, `${order[i]} was handed a stranger's seat number`);
+      const want = order.slice(i + 1).map((o) => peers[o].seat).sort();
+      assert.deepEqual(p.newseats.map((m) => m[1]).sort(), want, `${order[i]} heard 'n' about the wrong seats`);
+    }
+  });
+
   await test('all three see the same relay ticks, one per tick, no gaps', async () => {
-    for (const p of Object.values(peers)) p.hello();
+    for (const p of Object.values(peers)) p.say(['h']);
     await sleep(700); // ~40 relay ticks
     assert.strictEqual(Object.keys(peers).length, 3, 'the three seats are not all here');
     for (const name of ['a', 'b', 'c']) {
@@ -207,6 +221,12 @@ async function main() {
     assert.strictEqual(peers.late.seat, 3, `seat ${peers.late.seat}`);
     const seeded = new Map(peers.late.joins[0][3]);
     assert.deepEqual(seeded.get(peers.a.seat), pose, 'seed pose');
+    for (const name of ['a', 'b', 'c']) {
+      const named = peers[name].newseats.map((m) => m[1]);
+      assert.ok(named.includes(peers.late.seat), `${name} never heard that seat 3 came aboard`);
+      assert.ok(!named.includes(peers[name].seat), `${name} heard 'n' about its own seat`);
+    }
+    assert.ok(!peers.late.newseats.some((m) => m[1] === peers.late.seat), 'the joiner was also told about itself');
     console.log(`    seat 3 joined already knowing seat ${peers.a.seat}'s pose`);
   });
 

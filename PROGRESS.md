@@ -2,6 +2,25 @@
 
 Newest entry at the top (<= 6 lines each). Delete old entries periodically—git log holds history.
 
+## T14-T17 done — two seats are now provably aboard at one tick
+- **Task:** T14 (join names one seat), T15 (a corner per seat), T16 (**the 101 handshake**), T17 (HUD says who is aboard).
+- **The decisive one:** the relay wrote `HTTP/1.1 101 Upgrade: websocket` — the upgrade in the reason-phrase slot, no `Upgrade`
+      header. `curl` and the raw-socket harness accepted it; Chrome, Edge and Cloudflare did not, which is why the link "ran
+      but wasn't multiplayer". Now a real reason phrase + `Connection: Upgrade` + `Upgrade: websocket`, and `.net/relay.test.js`
+      asserts all three (harness 7 passed).
+- **Proven by joining as a client myself:** node's global `WebSocket` (a strict client, same rejection as a browser) printed
+      `closed code 1006` before the fix and takes seats 0 and 1 at relay tick 3771 after it — identical first stamps, seat A
+      hears `['n', 1, …]`, against both `ws://localhost:8080/ws` and `wss://<tunnel>/ws`. Relay logs `· from node` per join.
+- **Gates:** `draum check` ok 0/0 `repeatable: yes`; `draum playtest` 19 passed; `node .net/relay.test.js` 7 passed; `draum
+      build` → `dist/` (5.48 MB, `net-CB0yefcL.js` contains the readout). `dist/` shots: `t14-corners-top.png` /
+      `t14-corners-view.png`.
+- **Not done / honest:** peers start up to ~28 m apart in 4 corners and ledges can occlude them — a visibility design question,
+      not the transport. `.net/relay.js` (~281), `scripts/net.js` (~288), `.net/relay.test.js` (~265) are over the 250-line
+      cap; T18/T19 split them. Next: T3-T9 (dash, wall bounce, pellet, parry, revolver, bots, HUD). `CLAUDE.md` line 5 still
+      says `net/relay.js`, not `.net/relay.js` — ask before editing.
+- **Link still live** (relay + `cloudflared` both running): **https://gain-density-baseball-california.trycloudflare.com** —
+      close it when you are done playing.
+
 ## T13 done — the link works, and every draum gate is clean now
 - **Task:** T13 (done) — plus the dot-folder decision that unblocked it (person, 2026-12-21).
 - **Changed:** `git mv net/relay.js .net/relay.js` and `net/relay.test.js` → `.net/relay.test.js` (draum's checker skips dot-folders, so the 9 `node:*` import errors vanished and `draum build` stopped refusing to write `dist/` — the folder the relay serves; both files document why they live there); `net/README.md` (new) with the three commands, the one-URL page+socket explanation, and the public/unauthenticated warning.

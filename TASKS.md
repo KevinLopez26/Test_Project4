@@ -159,9 +159,65 @@ game is not rebuilt; T1-T9 are the game, Milestone 2 only wires it to a socket.
       flow on a direct connection, so this looks like the probe (or Cloudflare's proxying of it), not the relay. Left alone
       on purpose — the human test at T13 is the real check.
 
+### T14 · A join message says whose seat it is
+- [x] `.net/relay.js`, `scripts/net.js`, `.net/relay.test.js`, `playtests/net.test.js` — 4 files, not the usual 3: the bug
+      sat on both ends of one message, so a fix on one side alone would have left the other side guessing.
+- The bug (person's report on 2026-12-21, "i cannot see the other player"): the relay announced every join with one
+      `['j', seat, seats, poses]` broadcast to **all** clients, and `Link.arrive()` did `this.seat = seat`. So an already
+      seated tab adopted a stranger's seat number, then built a `Remote` body **for its own seat** — a 1.6 m capsule around
+      its own camera, back-face culled and invisible, and when that stranger later left, `depart()` set `this.seat = -1`
+      and `process()` stopped broadcasting that tab's input and poses entirely. The harness had the same wrong assumption
+      written down as a comment ("the first `j` is the one about me"), which is why it never caught it.
+- Fix: the wire now says to whom — `['j', …]` goes to the joiner only, new `['n', …]` to everyone else; `arrive()` refuses a
+      `j` naming another seat, and a new `newcomer()` handles `n`. `spawn()` refuses `seat === this.seat`.
+- Done when: `node .net/relay.test.js` passes its new test — a seat hears `j` exactly once and only about its own seat, and
+      hears `n` exactly about seats that joined after it (join order, never weakened); the offline playtest expects a `j`
+      about someone else to leave `link.seat` alone and make no body for my own seat, then expects the `n` version to work.
+- **Rule tension, do not hide it:** these files are over the 250-line cap and the split tasks are numbered T18/T19 below.
+
+### T15 · Each seat gets its own corner
+- [x] `scripts/net.js`, `playtests/net.test.js` (2 files).
+- The other half of the same report: `scenes/main.scene.js` spawns every page's local player at `spawns[0]`, and `Link.spawn`
+      seeded a pose-less peer at `spawns[0].pos` too — two seats in one corner, so the other capsule stood inside your own
+      head even after T14 stopped making a body for your own seat.
+- Fix: `Link.corner(seat)` maps a seat to its `data/arena.js` spawn, `takeSeat()` moves my own body into it (position + yaw)
+      on the first join only, and `spawn()` starts a peer at its own corner. The scene is untouched, so offline play is
+      unchanged; the link knows the seat, the scene never can.
+- Done when: the playtest expects my body at `spawns[2]` after drawing seat 2, a pose-less peer at `spawns[3]`, and `t.tree.find('Seat2')`
+      to be null; `draum see` on that trace shows three capsules in three different corners (`.draum/shots/t14-corners-top.png`).
+
+### T16 · The 101 handshake browsers and Cloudflare actually require
+- [x] `.net/relay.js`, `.net/relay.test.js` (2 files).
+- The report it answers (person, 2026-12-21): "the game runs no error but it is not multiplayer … chrome and edge". The
+      relay wrote `HTTP/1.1 101 Upgrade: websocket` — the upgrade squeezed into the status line where a **reason phrase**
+      goes — and never sent an `Upgrade` header of its own. `curl` and the harness's raw `node:net` client ignore both, so
+      every gate passed while Chrome, Edge, Cloudflare's proxy and node's global `WebSocket` (undici) refused the socket.
+      Cloudflare's own log said it plainly: `"error":"internal error: unsupported connection type","type":"ws"`.
+- Fix: a real reason phrase, then `Connection: Upgrade` and `Upgrade: websocket` as headers. The harness's handshake check
+      now requires both, in addition to the `HTTP/1.1 101` status line — assertions added, none removed.
+- **How it was proven (no draum command drives two browsers):** a strict client is node's *global* `WebSocket` — same
+      rejection behaviour as a browser. Before the fix it printed `ERROR · undefined` / `closed code 1006` with no `open`,
+      both direct and through the tunnel. After: two of them, staggered 400 ms, take seats 0 and 1 **at the same relay tick**
+      (3771), each first stamp identical, seat A hears `['n', 1, …]` about B, and the relay logs both joins tagged with the
+      client's `User-Agent`. Proved against `ws://localhost:8080/ws` and `wss://<tunnel>/ws`.
+- Done when: `node .net/relay.test.js` passes with the two header assertions; and a `User-Agent` is logged per join, so
+      `seat N joined … · from Mozilla/5.0 (Chrome)` is the objective answer to "is this really multiplayer?" for anyone hosting.
+- **Reusable for any future draum + cloudflare game:** this is a property of RFC 1006, not of this repo. See
+      `net/README.md` § "Handshake headers a browser needs".
+
+### T17 · HUD says who is aboard
+- [x] `scripts/net.js`, `playtests/net.test.js`, `ui.html` (3 files).
+- So the page itself answers the question instead of the player guessing: `Link.hud` is set by `readout()` at the end of
+      `arrive` / `newcomer` / `depart` to `seat N · k other(s) aboard`, and pushed to `ui.html`'s `#seat` span; the
+      offline branch says `solo · offline`, a refused seat says `no seat · <reason>`.
+- Done when: the corner playtest logs `hud says seat 2 · 1 other aboard` and expects that string, then expects `2 others`
+      after a `['n', …]` arrives; `grep` of the string in `dist/assets/net-*.js` proves it shipped.
+- Guards that belong to T14 and stay: `arrive()` refuses a `j` for another seat, `newcomer()`/`spawn()` refuse my own seat.
+
 ## Later milestones (expand only when reached)
-- T14+ · Remote-pellet interpolation and reconciliation, arena dressing and skap assets (`draum skap check|render|animate`),
-      muzzle flash/tracer shader, sound pass, bot difficulty tiers for solo play.
+- T18 · split `Stream` + packers out of `scripts/net.js`; T19 · split `.net/relay.js` (framing vs. seats) — both to get
+      those files back under 250 lines. Then T20+ · Remote-pellet interpolation and reconciliation, arena dressing and skap
+      assets (`draum skap check|render|animate`), muzzle flash/tracer shader, sound pass, bot difficulty tiers for solo play.
 
 ## Resolved: "cloudflare tunnel for multiplayer with friends" (asked and answered 2026-12-20)
 A tunnel alone would not have done it — it forwards a port and syncs nothing, so two friends would each run their own

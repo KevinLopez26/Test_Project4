@@ -1,6 +1,7 @@
 import { test } from 'draum/test';
 import { net } from '../data/net.js';
 import { Stream, packInput, unpackInput, packPose, unpackPose } from '../scripts/net.js';
+import { spawns } from '../data/arena.js';
 
 /** No socket, no browser: the whole point is that these rules run under `draum playtest`. */
 
@@ -167,5 +168,40 @@ test("a seat that hangs up retires its body, and the game still runs alone", asy
   link.receive(['x', 'full']);
   t.expect(link.refused).toBe('full'); // a fifth client through the same relay is turned away, not crashed
   await t.ticks(2);
+  t.expect(t.tree.ended).toBeNull();
+});
+
+test('each seat gets its own corner, and no body is ever made for my own seat', async (t) => {
+  const link = t.find('Net');
+  const me = t.find('Player');
+  link.receive(['l', 0, [0]]); // draum gives every test a fresh page, so seat is already -1: this only proves that
+    // leaving a seat nobody holds is harmless
+  t.expect(link.seat).toBe(-1);
+
+  link.receive(['c', 400]);
+  link.receive(['j', 2, [2, 3], []]); // this page drew seat 2; seat 3 is aboard and has never sent a pose
+  t.log('local player moved to', `${me.position.x.toFixed(1)},${me.position.z.toFixed(1)}`, '· seat 2 corner is', `${spawns[2].pos[0]},${spawns[2].pos[2]}`);
+  t.expect(Math.abs(me.position.x - spawns[2].pos[0])).toBeLessThan(0.01);
+  t.expect(Math.abs(me.position.z - spawns[2].pos[2])).toBeLessThan(0.01);
+  t.expect(me.yaw).toBe(spawns[2].yaw);
+
+  const peer = link.peers.get(3);
+  t.expect(peer).toBeTruthy();
+  t.log('a seat with no pose yet starts at', `${peer.position.x.toFixed(1)},${peer.position.z.toFixed(1)}`);
+  t.expect(Math.abs(peer.position.x - spawns[3].pos[0])).toBeLessThan(0.01); // its own corner, not the one I am in
+  t.expect(Math.abs(peer.position.z - spawns[3].pos[2])).toBeLessThan(0.01);
+  t.expect(t.tree.find('Seat2')).toBeNull(); // a body for my own seat is the ghost that hid the other player
+  t.log('hud says', link.hud);
+  t.expect(link.hud).toBe('seat 2 · 1 other aboard'); // the page can say, out loud, whether a friend is aboard
+
+  link.receive(['j', 0, [0, 2, 3], [[0, null]]]); // a 'j' about someone else must not steal my seat
+  t.expect(link.seat).toBe(2);
+  t.expect(link.peers.has(0)).toBeFalsy();
+
+  link.receive(['n', 0, [0, 2, 3], [[0, null]]]); // the same news, sent the way the relay now sends it
+  t.expect(link.peers.has(0)).toBeTruthy();
+  t.expect(t.tree.find('Seat0')).toBeTruthy();
+  t.expect(link.hud).toBe('seat 2 · 2 others aboard'); // and it counts them as they arrive
+  await t.ticks(1);
   t.expect(t.tree.ended).toBeNull();
 });

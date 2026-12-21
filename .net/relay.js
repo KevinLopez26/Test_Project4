@@ -18,7 +18,8 @@
  *   relay -> client   ['c', tick]                        the relay's tick
  *                     ['i', tick, seat, packed]        another seat's input (never back to its owner)
  *                     ['p', tick, seat, packed]        another seat's pose (never to its owner)
- *                     ['j', seat, seats, poses]        someone joined: my seat, who is aboard, where they are
+ *                     ['j', seat, seats, poses]        to the joiner only: your seat, who is aboard, where they are
+ *                     ['n', seat, seats, poses]        to everyone else: a new seat is aboard, and where it is
  *                     ['l', seat, seats]               someone left
  *                     ['x', 'full']                    no seat free, this client is turned away
  * A seat is whichever socket sent the message, so a client cannot claim someone else's seat.
@@ -31,6 +32,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { net } from '../data/net.js';
 
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'; // RFC 1006 constant the handshake needs
+
+/** Join/leave lines only, so the host can see with their own eyes that a friend's browser reached the relay. The
+ * message stream itself is never logged: that would be 60 stamps a second per seat. */
+const log = (line) => process.stdout.write(`${line}\n`);
+
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css',
   '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg',
@@ -175,19 +181,33 @@ export class Relay {
       return;
     }
     const accept = createHash('sha1').update(key + GUID).digest('base64');
-    socket.write('HTTP/1.1 101 Upgrade: websocket\r\nConnection: Upgrade\r\n' +
-      `Sec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    // The reason phrase must stay in the status line and `Upgrade` must be a header of its own. Browsers and Cloudflare
+    // require the header; curl and `node:net` do not, which is why the hand-written harness never caught this.
+    socket.write('HTTP/1.1 101 Upgrade request received\r\n' +
+      `Sec-WebSocket-Accept: ${accept}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`);
     const client = new Client(socket, this);
+    // A browser says what it runs; a probe says something else. The join log is how a host tells the two apart.
+    client.agent = (req.headers['user-agent'] || 'no user-agent').slice(0, 40);
     const seat = this.freeSeat();
     if (seat < 0) {
       client.send(['x', 'full']);
       socket.end();
+      log(`a client turned away at tick ${this.tick}: no free seat · aboard ${this.aboard().join(',')} · from ${client.agent}`);
       return;
     }
     client.seat = seat;
     this.seats[seat] = client;
     socket.on('close', () => this.vacate(client));
-    this.tell(null, ['j', seat, this.aboard(), this.aboard().map((s) => [s, this.poses.get(s) || null])]);
+    // Two messages, because two different things are being said. The joiner has to be told *its own seat*; everyone
+    // else has to be told *about a new seat*. Broadcasting one message to all of them (the bug found on 2026-12-21,
+    // "I cannot see the other player") made an already-seated client adopt the newcomer's seat number and then spawn
+    // a body for its own seat: a copy of itself, standing with its capsule around the local camera, so it is invisible
+    // and the real other player never appears.
+    const aboard = this.aboard();
+    const where = aboard.map((s) => [s, this.poses.get(s) || null]);
+    client.send(['j', seat, aboard, where]);
+    this.tell(client, ['n', seat, aboard, where]);
+    log(`seat ${seat} joined at tick ${this.tick} · aboard ${aboard.join(',')} · from ${client.agent}`);
   }
 
   freeSeat() {
@@ -228,6 +248,7 @@ export class Relay {
     this.seats[seat] = undefined;
     this.poses.delete(seat);
     this.tell(null, ['l', seat, this.aboard()]);
+    log(`seat ${seat} left at tick ${this.tick} · aboard ${this.aboard().join(',')} · from ${client.agent || 'unknown'}`);
   }
 
   async listen(port = this.cfg.port) {
