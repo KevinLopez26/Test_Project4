@@ -1,7 +1,7 @@
 // The game: its header (a plain literal, read by tools without running it), input actions, sounds and autoloads.
 export const game = {
   format: 1,
-  name: 'Starter',
+  name: 'Parry Arena 2',
   main: 'scenes/main.scene.js',
   seed: 1,
   view: [1280, 720],
@@ -19,6 +19,5 @@ export const input = {
 
 // ZzFX parameter lists (https://killedbyapixel.github.io/ZzFX/) or sound files in the game folder.
 export const sounds = {
-  coin: [1.4, , 1046, , 0.03, 0.18, 1, 1.4, , , 520, 0.05],
   jump: [0.8, , 280, 0.02, 0.06, 0.12, , 1.6, 12],
 };

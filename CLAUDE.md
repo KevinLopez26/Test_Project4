@@ -1,7 +1,11 @@
-# Game: {{GAME_NAME}}
-{{ONE_LINE_PITCH}}
-Players: {{PLAYER_COUNT}} | Input: {{INPUT_MODES}} | Engine: draum (three.js + Rapier) | Target: browsers
+# Game: Parry Arena 2
+Arena Movement Shooter — a first-person arena duel where you bat incoming shots back at the shooter.
+Players: 4+ (networked) | Input: keyboard + mouse | Engine: draum (three.js + Rapier) | Target: browsers
 draum v1 does NOT support: multiplayer, WebGPU, 2D tooling, nav meshes, save games, touch controls. Stop and ask if a task needs one.
+Multiplayer here is DIY netcode, approved by the person on 2026-12-20: `net/relay.js` (node built-ins only: `node:http`
+upgrade + `node:crypto`, no npm deps, nothing imported from `Tools`) + the browser's native `WebSocket`, driving one
+deterministic lockstep simulation. Keep the game's rules testable without the socket (AGENTS.md:317) — `draum check`
+and `draum playtest` run the rules offline. Tunneling (`Tools/cf/cloudflared.exe`) is dev-time only.
 
 ## Session startup
 Read in order:

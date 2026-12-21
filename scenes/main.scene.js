@@ -1,29 +1,30 @@
-import { node, Node3D, StaticBody3D, CollisionShape3D, MeshInstance3D, DirectionalLight3D, WorldEnvironment } from 'draum';
+import { node, Node3D, StaticBody3D, CollisionShape3D, MeshInstance3D, DirectionalLight3D, WorldEnvironment, Camera3D } from 'draum';
 import { Player } from '../scripts/player.js';
-import { FollowCamera } from '../scripts/follow_camera.js';
-import coin from './coin.scene.js';
+import { view, arena, bodies, spawns } from '../data/arena.js';
+
+const colorOf = { floor: arena.floorColor, wall: arena.wallColor, ledge: arena.ledgeColor, vault: arena.vaultColor };
+
+// one body per row of data/arena.js bodies
+export const walls = bodies.map(
+  (b) =>
+    node(StaticBody3D, { name: b.name, position: b.pos }, [
+      node(CollisionShape3D, { shape: 'box', size: b.size }),
+      node(MeshInstance3D, { mesh: { shape: 'box', size: b.size }, material: { color: colorOf[b.kind], roughness: 0.85 } }),
+    ]),
+);
+
+const first = spawns[0];
 
 export default node(Node3D, { name: 'Main' }, [
-  node(WorldEnvironment, { background: ['#8ec5f0', '#e8f2fa'], ambientEnergy: 0.6 }),
-  node(DirectionalLight3D, { energy: 2.6 }),
+  node(WorldEnvironment, { background: ['#8ec5f0', '#e8f2fa'], ambientEnergy: 0.85 }),
+  // rakes the walls instead of only lighting the tops of horizontal faces
+  node(DirectionalLight3D, { energy: 2.6, direction: [0.45, -0.5, 0.74], shadows: false }),
 
-  node(StaticBody3D, { name: 'Ground', position: [0, -0.5, 0] }, [
-    node(CollisionShape3D, { shape: 'box', size: [20, 1, 20] }),
-    node(MeshInstance3D, { mesh: { shape: 'box', size: [20, 1, 20] }, material: { color: '#6f9e5a', roughness: 0.9 } }),
-  ]),
-  node(StaticBody3D, { name: 'Step', position: [4, 0.5, -3] }, [
-    node(CollisionShape3D, { shape: 'box', size: [3, 1, 3] }),
-    node(MeshInstance3D, { mesh: { shape: 'box', size: [3, 1, 3] }, material: { color: '#9a9184', roughness: 0.8 } }),
-  ]),
+  ...walls,
 
-  node(Player, { name: 'Player', position: [0, 1, 0] }, [
+  node(Player, { name: 'Player', position: first.pos, rotation: [0, first.yaw, 0] }, [
     node(CollisionShape3D, { shape: 'capsule', radius: 0.4, height: 1.6 }),
     node(MeshInstance3D, { mesh: { shape: 'capsule', radius: 0.4, height: 1.6 }, material: { color: '#4a7bd0', roughness: 0.5 } }),
+    node(Camera3D, { name: 'Eyes', position: [0, view.eye, 0] }),
   ]),
-
-  node(coin, { name: 'Coin1', position: [3, 1, 0] }),
-  node(coin, { name: 'Coin2', position: [-3, 1, -2] }),
-  node(coin, { name: 'Coin3', position: [4, 2, -3] }),
-
-  node(FollowCamera, { name: 'Camera' }),
 ]);

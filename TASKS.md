@@ -2,17 +2,20 @@
 
 Drafted from the scaffold `draum init` wrote (game.js, scenes/main.scene.js, scripts/player.js,
 playtests/main.test.js, scripts/follow_camera.js, ui.html, scenes/coin.scene.js, scripts/coin.js).
-**Needs the person's confirmation on the four open questions in the header before coding.**
+The person confirmed the four open questions on 2026-12-20; decisions are below.
 
-## Decisions (fill in CLAUDE.md header after confirmation)
-- Name: **Parry Arena** (placeholder) · pitch: first-person arena duel where you bat enemy shots back at them.
-- Players: 1 human vs AI bots (draum v1 has no networked multiplayer). Local split-screen is an open question.
-- Input: keyboard + mouse only (`wasd`, `Space`, mouse:left = fire, mouse:right = cock). No touch, no gamepad.
-- Enemies: **bots, not a second human.** Shot pellets fly slow enough to see and intercept — that is what makes a parry possible.
-- Parry = an incoming shot touching the player's raised gun-shield (a convex collider in front of the player) reflects off
-  it and is flagged `parried` (bonus damage + a HUD tally). Arena walls ricochet shots too; a ricochet is not a parry.
+## Decisions (confirmed by the person 2026-12-20)
+- Name: **Parry Arena 2** · pitch: Arena Movement Shooter — bat incoming shots back at the shooter. Filled into `CLAUDE.md`.
+- Players: **4+ networked** via DIY netcode (see the netcode note). draum itself still supports no multiplayer.
+- Input: keyboard + mouse only (`wasd`, `Space`, `ShiftLeft`, mouse buttons). No touch, no gamepad.
+- Shots fly slow enough to see and intercept — that is what makes a parry possible. Enemies start as local bots (T8) and
+  become remote players at T11+.
+- Parry = **paddle swipe.** A dedicated `parry` input swings a paddle collider across your front arc; an incoming pellet
+  that touches it reflects and is flagged `parried` (bonus damage + HUD tally). Cocking the hammer raises nothing.
+  Arena walls ricochet shots too; a ricochet is not a parry.
 - One gun, always: **revolver**, 6 chambers, `mouse:right` cocks the hammer, `mouse:left` fires, chamber advances per shot.
-- Arena: enclosed box with 3-4 ledges/vaults sized for double jump + wall bounce. No sightlines longer than ~22 m.
+- Arena: enclosed box with ledges/vaults sized for double jump + wall bounce; no sightline longer than ~22 m.
+- Art: **primitive placeholders** (boxes, capsules, cylinders); skap dressing is T10+.
 - Randomness only `this.tree.random`; delays only `this.after`.
 
 ## Data tables (all numbers live here, never in scripts)
@@ -22,14 +25,15 @@ playtests/main.test.js, scripts/follow_camera.js, ui.html, scenes/coin.scene.js,
 | `data/gun.js` | revolver chamber count, pellet speed, chamber spread, headshot/body damage, reload seconds, parry bonus, ricochet falloff, pellet lifetime |
 | `data/arena.js` | wall/ledge table (name, size, position), spawn points, respawn delay, bot count |
 | `data/bots.js` | bot reaction time, aim error, patrol waypoints, aggression |
+| `data/net.js` | tick rate, input delay (ticks), max players, snap/interpolation rules, relay port, join/leave grace |
 
 ## Controls (game.js `input`)
-`forward back left right` · `jump` (Space, double-tap = double jump) · `dash` (ShiftLeft) · `wall bounce` reuses `jump` while
-wall-contacting · `cock` (mouse:right) · `fire` (mouse:left)
+`forward back left right` · `jump` (Space, double-tap = double jump) · `dash` (ShiftLeft) · `parry` (KeyE, swings the
+paddle) · `wall bounce` reuses `jump` while wall-contacting · `cock` (mouse:right) · `fire` (mouse:left)
 
 ## Milestone 1 — legs, gun, parry
 ### T1 · Arena shell + first-person camera; drop the coin toy
-- [ ] Replace Ground/Step/coins in `scenes/main.scene.js` with an enclosed arena driven by `data/arena.js`; delete the
+- [x] Replace Ground/Step/coins in `scenes/main.scene.js` with an enclosed arena driven by `data/arena.js`; delete the
       coin nodes and `scripts/coin.js` + `scenes/coin.scene.js` usage; replace `FollowCamera` with a `Camera3D` child of
       `Player` at eye height. Remove coin/sound code from `scripts/player.js`.
 - Done when: `draum check` 0 errors 0 warnings; `playtests/main.test.js` expects `Player` grounded and
@@ -57,11 +61,11 @@ wall-contacting · `cock` (mouse:right) · `fire` (mouse:left)
 - Done when: playtest fires at a wall from an angle and finds the pellet on the far side of the wall; `see --at` shows the
       pellet's trail.
 
-### T6 · Parry: gun-shield in front of the player reflects a shot
-- [ ] `data/gun.js`, `scripts/player.js` (shield collider in front, raised by `cock`/parry window), `scripts/pellet.js`
-      (flag `parried`, bonus, sound), playtest.
-- Done when: playtest parks an incoming pellet into the shield and expects it reflected back along its source side,
-      `parried === true`, and one parry tally per pellet.
+### T6 · Parry: paddle swipe deflects a shot back at its shooter
+- [ ] `data/gun.js`, `scripts/player.js` (paddle collider swung across the front arc by the `parry` action),
+      `scripts/pellet.js` (flag `parried`, bonus, sound), playtest.
+- Done when: playtest drives a pellet into the swinging paddle and expects it reflected back toward its source side,
+      `parried === true`, and one parry tally per pellet; a pellet that misses the paddle is untouched.
 
 ### T7 · Revolver: 6 chambers, cock, fire, cylinder advance, reload
 - [ ] `game.js` (`cock`, `fire`, sounds), `scripts/player.js`, `data/gun.js`, playtest.
@@ -76,12 +80,55 @@ wall-contacting · `cock` (mouse:right) · `fire` (mouse:left)
 - [ ] `ui.html`, `scripts/player.js`, `game.js` (score/respawn state), playtest.
 - Done when: playtest sees chamber pips and parry tally change; round ends and respawns per `data/arena.js`.
 
-## Later milestones (expand only when reached)
-- T10+ · Arena dressing and skap assets (`draum skap check|render|animate`), muzzle flash/tracer shader, sound pass,
-      split-screen 2P experiment, bot difficulty tiers, build + deploy.
+## Milestone 2 — netcode for 4+ players (the person's approved exception, 2026-12-20)
+The person chose hand-rolled netcode and pointed at `Tools/cf/cloudflared.exe`. This overrides two project rules
+("no `WebSocket`", "no unapproved dependencies") **by their decision**; `CLAUDE.md`'s line that draum v1 has no
+multiplayer still stands — the engine contributes nothing here, we build the transport.
+Design that keeps the offline tools working (AGENTS.md:317, "keep a multiplayer game's rules testable without the socket"):
+one deterministic lockstep simulation at 60 Hz with an input delay of a few ticks, the socket only carrying
+per-tick inputs and join/leave events, so `draum check` / `draum playtest` run the rules headless with no socket at all.
 
-## Open questions for the person
-1. What counts as a parry — the raised gun-shield (as specced), a hand/paddle, or arena deflection plates?
-2. 1 human vs bots, or local split-screen two humans?
-3. Fill the `{{...}}` placeholders in `CLAUDE.md` (never edit it without asking)?
-4. Art: primitive placeholders from the start, or skap assets exported from the sibling art repo?
+**What stays draum:** everything above the transport — the three.js renderer, materials and lights, Rapier physics,
+`CharacterBody3D.moveAndSlide`, nodes and scenes, input actions, HUD, sound, `draum see`/`playtest`. **What we write
+ourselves:** only the pipe that carries each tick's inputs between browsers, plus seats for the other players. The
+game is not rebuilt; T1-T9 are the game, Milestone 2 only wires it to a socket.
+
+### T10 · Lockstep core (offline): shared tick stream + delayed inputs
+- [ ] `data/net.js` (new: tick rate, input delay, max players, snap rules), `scripts/net.js` (new: collects this player's
+      input each tick, applies it `delay` ticks later, replays the same stream from `tree.random`'s seed), `scripts/player.js`
+      reads delayed input; `playtests/net.test.js` drives two players through the same recorded stream.
+- Done when: two runs of the same input stream produce identical positions for every player (playtest asserts equality),
+      `repeatable: yes` still in `draum check`.
+
+### T11 · Relay server, node built-ins only
+- [ ] `net/relay.js` (new): `node:http` + `node:crypto` WebSocket handshake (no npm `ws`), **one game for everyone who
+      connects — no rooms, no lobby**, up to `max players` seats, relays the tick stream, serves the game folder so one
+      URL covers page + socket. Nothing in the game imports from `Tools`.
+- Done when: `node net/relay.js` starts, and a node harness (`net/relay.test.js`, node's global `WebSocket` in v26) opens
+      three clients and asserts all three see the same tick numbers and join/leave events.
+
+### T12 · Browser side: connect, take a seat, spawn the other players
+- [ ] `scripts/net.js` gains the browser `WebSocket` (native, no import), `scripts/remote_player.js` (new), `data/arena.js`
+      spawn table; playtest covers the offline path only.
+- Done when: `draum check` clean, offline playtests still pass, and the node harness drives 4 clients into the one game
+      with 4 live players in the arena.
+
+### T13 · Tunnel for friends + host instructions
+- [ ] `net/README.md` (new): the exact commands (`draum build`, `node net/relay.js`,
+      `Tools/cf/cloudflared.exe tunnel --url http://localhost:<port>`); `net/relay.js` serves the built folder.
+- Done when: the tunnel prints one URL; two browsers at it see each other's shots. **Human-verified only** — no draum
+      command can drive two browsers; state that in the handoff. A quick tunnel URL is public and unauthenticated, so say
+      who you are handing it to.
+
+## Later milestones (expand only when reached)
+- T14+ · Remote-pellet interpolation and reconciliation, arena dressing and skap assets (`draum skap check|render|animate`),
+      muzzle flash/tracer shader, sound pass, bot difficulty tiers for solo play.
+
+## Resolved: "cloudflare tunnel for multiplayer with friends" (asked and answered 2026-12-20)
+A tunnel alone would not have done it — it forwards a port and syncs nothing, so two friends would each run their own
+copy of the arena. The person chose to hand-roll the netcode anyway (Milestone 2 above), and the tunnel tool is at
+`Tools/cf/cloudflared.exe` (v2026.12.1). Two facts to keep saying out loud when the netcode is built:
+`draum check`/`playtest` cover the rules offline, never the socket; and a quick-tunnel URL is public and unauthenticated.
+
+## Decisions the person gave for the `CLAUDE.md` header
+Name `Parry Arena 2` · pitch `Arena Movement Shooter` · players `4+` · input `keyboard + mouse`.

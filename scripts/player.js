@@ -1,15 +1,35 @@
 import { CharacterBody3D, Input } from 'draum';
+import { view } from '../data/arena.js';
 
-/** Moves on the ground plane with left/right/forward/back, jumps with jump. */
+/** First-person: the pointer turns the view, movement is relative to where the view faces. */
 export class Player extends CharacterBody3D {
   speed = 6;
   jumpSpeed = 7.5;
-  coins = 0;
+  yaw = 0;
+  pitch = 0;
+
+  ready() {
+    this.yaw = this.rotation.y;
+    const canvas = this.tree.canvas;
+    this.onCanvas = (e) => {
+      this.yaw -= e.movementX * view.lookSpeed;
+      this.pitch = Math.max(-view.pitchLimit, Math.min(view.pitchLimit, this.pitch - e.movementY * view.lookSpeed));
+    };
+    canvas.addEventListener('pointermove', this.onCanvas);
+    this.onLock = () => {
+      if (document.pointerLockElement !== canvas) canvas.requestPointerLock();
+    };
+    canvas.addEventListener('pointerdown', this.onLock);
+  }
 
   physicsProcess(dt) {
     const dir = Input.getVector('left', 'right', 'forward', 'back');
-    this.velocity.x = dir.x * this.speed;
-    this.velocity.z = dir.y * this.speed;
+    const c = Math.cos(this.yaw);
+    const s = Math.sin(this.yaw);
+    this.velocity.x = c * dir.x + s * dir.y;
+    this.velocity.z = -s * dir.x + c * dir.y;
+    this.velocity.x *= this.speed;
+    this.velocity.z *= this.speed;
     if (this.isOnFloor()) {
       if (Input.isActionJustPressed('jump')) {
         this.velocity.y = this.jumpSpeed;
@@ -19,20 +39,16 @@ export class Player extends CharacterBody3D {
       this.velocity.y += this.tree.gravity * dt;
     }
     this.moveAndSlide();
-    // fell off the world: back to the start
-    if (this.position.y < -10) {
-      this.position.set(0, 1, 0);
-      this.velocity.set(0, 0, 0);
-    }
+
+    this.rotation.y = this.yaw;
+    const eyes = this.$('Eyes');
+    eyes.rotation.x = this.pitch;
+    eyes.rotation.y = 0;
   }
 
-  collect() {
-    this.coins++;
-    this.tree.ui.set('#coins', this.coins);
-    this.tree.playSound('coin', { at: this.globalPosition });
-    if (this.tree.getNodesInGroup('coin').length === 0) {
-      this.tree.ui.show('#win', true);
-      this.tree.quit('all coins');
-    }
+  /** Where the view points, for aiming the revolver in T7. */
+  aimDir() {
+    const c = Math.cos(this.pitch);
+    return { x: -c * Math.sin(this.yaw), y: Math.sin(this.pitch), z: -c * Math.cos(this.yaw) };
   }
 }
